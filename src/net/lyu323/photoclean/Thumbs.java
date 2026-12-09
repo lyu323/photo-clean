@@ -3,7 +3,6 @@ package net.lyu323.photoclean;
 import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -18,7 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 本机缩略图加载：只走 ContentResolver 读本机 Uri，结果只进内存 LruCache。
+ * 本机缩略图：图片与视频都走 ContentResolver；结果只进内存 LruCache。
  * 不写磁盘、不联网、不缓存到文件、退出即清空。
  */
 public final class Thumbs {
@@ -39,7 +38,7 @@ public final class Thumbs {
         };
     }
 
-    /** 绑定一个 ImageView；用 tag 防止异步回来贴错格子。 */
+    /** 绑定 ImageView；用 tag 防止异步回来贴错格子。视频也用系统缩略图。 */
     public void attach(final Photo p, final ImageView iv, final int px) {
         final Long tag = Long.valueOf(p.id);
         iv.setTag(tag);
@@ -48,7 +47,7 @@ public final class Thumbs {
             iv.setImageBitmap(hit);
             return;
         }
-        iv.setImageDrawable(new ColorDrawable(Color.parseColor("#1B2A42")));
+        iv.setImageDrawable(new ColorDrawable(Ui.C_CARD2));
         es.execute(new Runnable() {
             public void run() {
                 if (dead) return;
@@ -93,9 +92,7 @@ public final class Thumbs {
         }
     }
 
-    public void clear() {
-        cache.evictAll();
-    }
+    public void clear() { cache.evictAll(); }
 
     public void close() {
         dead = true;

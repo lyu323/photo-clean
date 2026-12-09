@@ -6,37 +6,47 @@
 
 | 权限 | 用途 | 版本 |
 | --- | --- | --- |
-| `READ_MEDIA_IMAGES` | 读取相册图片索引、缩略图、大图预览、计算哈希 | Android 13+ |
+| `READ_MEDIA_IMAGES` | 读取图片索引、缩略图、大图预览、计算哈希 | Android 13+ |
+| `READ_MEDIA_VIDEO` | 读取视频索引、缩略图、播放预览、计算哈希 | Android 13+ |
 | `READ_EXTERNAL_STORAGE` (`maxSdkVersion=32`) | 同上，仅旧系统 | Android 8–12 |
 
-**没有** `INTERNET`、`ACCESS_NETWORK_STATE`、`WRITE_EXTERNAL_STORAGE`、`MANAGE_EXTERNAL_STORAGE`、`ACCESS_MEDIA_LOCATION`、`CAMERA`、`RECORD_AUDIO`、`READ_CONTACTS`、任何后台/自启权限。
+v1.3.0 为支持清理视频**新增了「读取视频」权限**，这是必要前提。除此之外没有新增任何权限。
 
-v1.2.0 的「相册时间线 + 全屏放大预览」**没有新增任何权限，也没有新增任何 Activity 组件**（预览是主界面内的 Dialog）。
+**没有** 联网、网络状态、写存储、所有文件访问、媒体位置、相机、录音、通讯录、设备信息、后台/自启权限。
+
+新版 UI、批量标记、路径浏览、存储统计**没有新增任何权限，也没有新增任何 Activity 组件**（全屏预览是主界面内的 Dialog）。
 
 ## 数据流向
 
 ```
-MediaStore（本机）
-   → 进程内存（元数据 + 64 位哈希 + 缩略图/大图 Bitmap + 勾选/锁定/筛选状态）
-   → 界面显示 / Canvas 绘制 / Matrix 缩放
+MediaStore（本机，图片 + 视频）
+   → 进程内存（元数据 + 哈希 + 缩略图/大图 Bitmap + 勾选/保留/筛选状态）
+   → 界面显示 / Canvas 绘制 / Matrix 缩放 / 本机视频播放
    → [用户主动确认] 系统回收站 Intent
 ```
 
 - 不产生网络请求：源码中无 `java.net.*`、`HttpURLConnection`、OkHttp/Retrofit、WebView、Firebase/Analytics。
 - 不写磁盘：无 `SharedPreferences`、无 `openFileOutput`、无数据库、无日志文件、无缓存文件、无缩略图落盘。
 - 缩略图：走系统 `ContentResolver.loadThumbnail()`（低版本为 `openInputStream` 采样解码），只进 `LruCache` **内存**。
-- 大图预览：`openInputStream` + `inSampleSize` 采样，切到上一张/下一张时回收旧 `Bitmap`；不生成任何预览缓存文件。
+- 大图预览：`openInputStream` + `inSampleSize` 采样，切到上一项/下一项时回收旧 `Bitmap`；不生成任何预览缓存文件。
+- 视频预览：系统 `VideoView` 播放本机 Uri，不下载、不转码、不写缓存。
+- 路径：来自 `RELATIVE_PATH` / `DATA` 索引字段；详情里长按选中复制，**未调用任何剪贴板 API**。
 - 相册时间线：只按 `dateAdded` 用本机 `Calendar` 分自然日，**不读 EXIF 拍摄时间、不读 GPS、不联网对时**。
-- 详情弹窗：只显示名字 / 大小 / 时间 / 目录 / 分辨率 / 状态，全部来自 MediaStore 索引。
-- 不读敏感信息：不读 EXIF/GPS、不读剪贴板、不读通讯录、不读设备标识符、不读账号。
+- 不读敏感信息：不读 EXIF/GPS、不读剪贴板内容、不读通讯录、不读设备标识符、不读账号。
 - 不跨进程共享：`allowBackup=false`，`exported` 只用于启动 Activity，无 ContentProvider、无 Service。
-- 统计图：只聚合内存里的「目录名 / 文件大小 / 添加时间」。
-- 退出即清空：所有图片信息、缩略图、大图、勾选、★ 锁定、搜索词、筛选条件都只在内存对象里。
+- 统计图：只聚合内存里的「路径 / 文件大小 / 添加时间 / 类型」。
+- 退出即清空：所有媒体信息、缩略图、大图、勾选、保留、搜索词、筛选条件都只在内存对象里。
 - 删除不是本 App 执行的：本 App 只构造一个「移入回收站」的系统请求，由系统弹窗、系统执行、系统提供 30 天恢复。
 
-## 我能删掉什么
+## 批量标记会不会误删
 
-只有你**主动勾选**、且经过两次确认的照片，而且进的是系统回收站。★ 锁定的照片在批量操作和删除前都会被跳过。本 App 从不永久删除、从不后台删除、从不自动清理。
+不会。批量操作只改内存清单，不删除：
+
+- 默认一项都不勾选；一键智能标记只处理重复/相似的非最佳项、30 天前截图、30 天前大视频
+- 大文件与大视频不自动标记
+- 「保留」项在批量与删除前都会被跳过，设为保留时自动取消勾选
+- 待清理页可全选、反选、清空并图形化复核
+- 单批上限 200 项，二次确认 + 系统再确认 + 进系统回收站
 
 ## 第三方
 

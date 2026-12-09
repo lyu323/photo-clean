@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.lyu323.photoclean"
-    android:versionCode="3"
-    android:versionName="1.2.0">
+    android:versionCode="4"
+    android:versionName="1.3.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
     <!--
-      只申请「读取图片」。
-      故意不声明：INTERNET / ACCESS_NETWORK_STATE / WRITE_EXTERNAL_STORAGE /
-      MANAGE_EXTERNAL_STORAGE / ACCESS_MEDIA_LOCATION / READ_CONTACTS / 任何后台权限。
+      只申请「读取图片」和「读取视频」，均为本机媒体读取。
+      不声明：联网、网络状态、写存储、所有文件访问、媒体位置、相机、
+      录音、通讯录、设备信息、后台/自启等任何权限。
       本应用没有联网能力，也没有把任何数据写出设备的能力。
     -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 

@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -18,19 +19,25 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
+/**
+ * 克制的浅色系统风：白底、细分割线、单一强调色、无渐变、无装饰符号。
+ * 所有控件均由代码构建，无 XML 布局、无第三方控件库。
+ */
 public final class Ui {
-    public static final int C_BG = Color.parseColor("#0B1220");
-    public static final int C_CARD = Color.parseColor("#152036");
-    public static final int C_CARD2 = Color.parseColor("#1A2740");
-    public static final int C_EDGE = Color.parseColor("#22354F");
-    public static final int C_SEL = Color.parseColor("#123B3B");
-    public static final int C_TEXT = Color.parseColor("#E8F1F8");
-    public static final int C_SUB = Color.parseColor("#93A6BB");
-    public static final int C_ACCENT = Color.parseColor("#5CE1C6");
-    public static final int C_ACCENT2 = Color.parseColor("#8AA8FF");
-    public static final int C_DANGER = Color.parseColor("#FF7B72");
-    public static final int C_WARN = Color.parseColor("#FFC46B");
-    public static final int C_LOCK = Color.parseColor("#FFD479");
+    public static final int C_BG = Color.parseColor("#F4F5F7");
+    public static final int C_CARD = Color.parseColor("#FFFFFF");
+    public static final int C_CARD2 = Color.parseColor("#F7F8FA");
+    public static final int C_EDGE = Color.parseColor("#E3E6EB");
+    public static final int C_SEL = Color.parseColor("#EAF1FE");
+    public static final int C_TEXT = Color.parseColor("#1B2027");
+    public static final int C_SUB = Color.parseColor("#8A919B");
+    public static final int C_ACCENT = Color.parseColor("#2F6BED");
+    public static final int C_ACCENT_SOFT = Color.parseColor("#DCE8FF");
+    public static final int C_DANGER = Color.parseColor("#D24B4B");
+    public static final int C_DANGER_SOFT = Color.parseColor("#FCEDED");
+    public static final int C_WARN = Color.parseColor("#A2701C");
+    public static final int C_LOCK = Color.parseColor("#A2701C");
+    public static final int C_LOCK_SOFT = Color.parseColor("#FBF2DE");
 
     private Ui() {}
 
@@ -46,13 +53,6 @@ public final class Ui {
         return g;
     }
 
-    public static GradientDrawable gradient(Context c, int c1, int c2, int radiusDp) {
-        GradientDrawable g = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{c1, c2});
-        g.setCornerRadius(dp(c, radiusDp));
-        return g;
-    }
-
     public static LinearLayout.LayoutParams lp(Context c, int topDp) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -61,13 +61,21 @@ public final class Ui {
         return p;
     }
 
+    /** 白卡片：细边、小圆角、常规内边距。 */
     public static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(c, 12);
+        int pad = dp(c, 14);
         l.setPadding(pad, pad, pad, pad);
-        l.setBackground(round(c, C_CARD, C_EDGE, 14));
+        l.setBackground(round(c, C_CARD, C_EDGE, 10));
         return l;
+    }
+
+    /** 浅灰细分割线。 */
+    public static View divider(Context c) {
+        View v = new View(c);
+        v.setBackgroundColor(C_EDGE);
+        return v;
     }
 
     public static TextView tv(Context c, String s, int sp, int color, boolean bold) {
@@ -79,75 +87,91 @@ public final class Ui {
         return t;
     }
 
+    /** 次要按钮：白底细边深字；主按钮：蓝底白字；危险按钮：红底白字。 */
     public static Button action(Context c, String label, int fill,
                                 View.OnClickListener l) {
         Button b = new Button(c);
         b.setText(label);
-        b.setTextSize(12);
+        b.setTextSize(13);
         b.setAllCaps(false);
         b.setMinWidth(0);
         b.setMinHeight(0);
-        b.setPadding(dp(c, 6), dp(c, 11), dp(c, 6), dp(c, 11));
-        b.setTextColor(fill == C_CARD ? C_SUB : C_BG);
-        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        b.setBackground(fill == C_CARD
-                ? round(c, C_CARD, C_EDGE, 11)
-                : gradient(c, fill, shade(fill), 11));
+        b.setPadding(dp(c, 6), dp(c, 12), dp(c, 6), dp(c, 12));
+        boolean primary = (fill == C_ACCENT || fill == C_DANGER);
+        b.setTextColor(primary ? Color.WHITE : C_TEXT);
+        b.setTypeface(Typeface.DEFAULT, primary ? Typeface.BOLD : Typeface.NORMAL);
+        b.setBackground(round(c, primary ? fill : C_CARD,
+                primary ? fill : C_EDGE, 9));
         b.setOnClickListener(l);
         return b;
-    }
-
-    private static int shade(int c) {
-        int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
-        return Color.rgb((int) (r * 0.78f), (int) (g * 0.78f), (int) (b * 0.78f));
     }
 
     public static Button small(Context c, String label, View.OnClickListener l) {
         return chip(c, label, false, l);
     }
 
+    /** 筛选 chip：默认白底细边，选中淡蓝底细蓝边。 */
     public static Button chip(Context c, String label, boolean on,
                               View.OnClickListener l) {
         Button b = new Button(c);
         b.setText(label);
-        b.setTextSize(11);
+        b.setTextSize(12);
         b.setAllCaps(false);
         b.setMinWidth(0);
         b.setMinHeight(0);
-        b.setPadding(dp(c, 10), dp(c, 7), dp(c, 10), dp(c, 7));
+        b.setPadding(dp(c, 12), dp(c, 9), dp(c, 12), dp(c, 9));
         b.setTextColor(on ? C_ACCENT : C_SUB);
         b.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        b.setBackground(round(c, on ? C_SEL : C_CARD2, on ? C_ACCENT : C_EDGE, 9));
+        b.setBackground(round(c, on ? C_SEL : C_CARD,
+                on ? C_ACCENT : C_EDGE, 8));
         b.setOnClickListener(l);
         return b;
     }
 
-    /** 图形化占比条：底槽 + 前景，纯 View 权重，无图片资源。 */
+    /** 纯文字 Tab 按钮（下方细指示线由调用方管理）。 */
+    public static Button tab(Context c, String label, boolean on,
+                             View.OnClickListener l) {
+        Button b = new Button(c);
+        b.setText(label);
+        b.setTextSize(13);
+        b.setAllCaps(false);
+        b.setMinWidth(0);
+        b.setMinHeight(0);
+        b.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 9));
+        b.setTextColor(on ? C_ACCENT : C_SUB);
+        b.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        b.setBackground(round(c, on ? C_SEL : Color.TRANSPARENT,
+                on ? C_SEL : Color.TRANSPARENT, 0));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    /** 细占比条：底槽浅灰，前景单色，无渐变。 */
     public static View bar(Context c, float ratio, int color) {
         LinearLayout wrap = new LinearLayout(c);
         wrap.setOrientation(LinearLayout.HORIZONTAL);
-        wrap.setBackground(round(c, C_EDGE, C_EDGE, 6));
-        wrap.setMinimumHeight(dp(c, 7));
+        wrap.setBackground(round(c, C_EDGE, C_EDGE, 4));
+        wrap.setMinimumHeight(dp(c, 5));
         float r = Math.max(0f, Math.min(1f, ratio));
         View fg = new View(c);
-        fg.setBackground(round(c, color, color, 6));
+        fg.setBackground(round(c, color, color, 4));
         wrap.addView(fg, new LinearLayout.LayoutParams(0,
-                dp(c, 7), Math.max(0.001f, r)));
+                dp(c, 5), Math.max(0.001f, r)));
         if (r < 0.999f) {
             View rest = new View(c);
             wrap.addView(rest, new LinearLayout.LayoutParams(0,
-                    dp(c, 7), 1f - r));
+                    dp(c, 5), 1f - r));
         }
         return wrap;
     }
 
-    /** 缩略图容器：固定尺寸圆角框，内含 ImageView。 */
-    public static FrameLayout thumbBox(Context c, int px, ImageView iv) {
+    /** 缩略图容器：宽度由外部 LayoutParams 决定，内部 ImageView 铺满，避免右侧留空块。 */
+    public static FrameLayout thumbBox(Context c, int heightPx, ImageView iv) {
         FrameLayout f = new FrameLayout(c);
-        f.setBackground(round(c, C_EDGE, C_EDGE, 9));
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px, px);
+        f.setBackground(round(c, C_CARD2, C_EDGE, 6));
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        f.addView(iv, p);
+        f.addView(iv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, heightPx));
         return f;
     }
 
@@ -164,14 +188,21 @@ public final class Ui {
                 .format(new Date(sec * 1000L));
     }
 
+    public static String duration(long ms) {
+        if (ms <= 0) return "";
+        long s = ms / 1000L;
+        long h = s / 3600L;
+        long m = (s % 3600L) / 60L;
+        long ss = s % 60L;
+        if (h > 0) return String.format(Locale.CHINA, "%d:%02d:%02d", h, m, ss);
+        return String.format(Locale.CHINA, "%d:%02d", m, ss);
+    }
+
     public static void toast(Context c, String s) {
         Toast.makeText(c, s, Toast.LENGTH_SHORT).show();
     }
 
-    /**
-     * 修状态栏 / 手势条压内容：先按系统 dimen 兜底，再让 WindowInsets 覆盖。
-     * 不用 fitsSystemWindows，避免与自绘背景冲突。
-     */
+    /** 状态栏 / 手势条安全区避让。 */
     public static void safeInsets(final Activity a, final View root,
                                   final View bottom, final int l, final int t,
                                   final int r, final int b) {

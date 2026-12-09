@@ -18,7 +18,7 @@ public final class Grouper {
 
     public static final class Group {
         public final String title;
-        public final int reason; // 0 精确 / 1 相似 / 2 大文件 / 3 老截图
+        public final int reason; // 0 精确 / 1 相似 / 2 大文件 / 3 老截图 / 4 老视频
         public final List<Photo> items = new ArrayList<Photo>();
         public Group(String t, int r) { title = t; reason = r; }
     }
@@ -27,7 +27,6 @@ public final class Grouper {
         void tick(int done, int total);
     }
 
-    /** 相似分析可随时取消，避免上万张图时只能干等。 */
     public interface Cancel {
         boolean cancelled();
     }
@@ -41,7 +40,19 @@ public final class Grouper {
         }
     };
 
-    /** 精确重复：先按 size 分桶，同大小才逐字节 MD5，最后按 MD5 成组。 */
+    public static List<Photo> onlyImages(List<Photo> all) {
+        List<Photo> out = new ArrayList<Photo>();
+        for (Photo p : all) if (!p.isVideo()) out.add(p);
+        return out;
+    }
+
+    public static List<Photo> onlyVideos(List<Photo> all) {
+        List<Photo> out = new ArrayList<Photo>();
+        for (Photo p : all) if (p.isVideo()) out.add(p);
+        return out;
+    }
+
+    /** 精确重复：先按 size 分桶，同大小才逐字节 MD5，最后按 MD5 成组。图片与视频都适用。 */
     public static List<Group> exact(ContentResolver cr, List<Photo> all, Tick cb) {
         Map<Long, List<Photo>> bySize = new HashMap<Long, List<Photo>>();
         for (Photo p : all) {
@@ -74,7 +85,10 @@ public final class Grouper {
         for (List<Photo> g : byMd5.values()) {
             if (g.size() < 2) continue;
             Collections.sort(g, NEWEST);
-            Group gr = new Group("内容完全相同 · " + g.size() + " 张", 0);
+            boolean hasVideo = false;
+            for (Photo p : g) if (p.isVideo()) hasVideo = true;
+            Group gr = new Group((hasVideo ? "重复" : "内容完全相同") + " · "
+                    + g.size() + " 项", 0);
             gr.items.addAll(g);
             out.add(gr);
         }
@@ -89,10 +103,7 @@ public final class Grouper {
         return similar(cr, all, threshold, cb, null);
     }
 
-    /**
-     * 相似图：4 段 16bit 的 LSH 分桶，只对「任一段相同」的候选算汉明距离，
-     * 把 O(n^2) 降到近似 O(n)；并查集合并连通分量。并发解码受固定线程池限制。
-     */
+    /** 相似图只对图片做 dHash；4 段 16bit LSH 分桶，把 O(n^2) 降到近似 O(n)。 */
     public static List<Group> similar(final ContentResolver cr, List<Photo> all,
                                       final int threshold, Tick cb,
                                       final Cancel cancel) {
@@ -145,7 +156,6 @@ public final class Grouper {
         for (int i = 0; i < n; i++) par[i] = i;
         for (int s = 0; s < 4; s++) {
             for (List<Photo> bucket : idx.get(s).values()) {
-                // 超大桶（纯色/全黑图）跳过，避免退化成 O(n^2)
                 if (bucket.size() < 2 || bucket.size() > 500) continue;
                 for (int a = 0; a < bucket.size(); a++) {
                     Photo pa = bucket.get(a);
@@ -195,7 +205,7 @@ public final class Grouper {
         if (ra != rb) p[rb] = ra;
     }
 
-    /** 体积最大的 top 张，单独成组，方便优先释放空间。 */
+    /** 体积最大的 top 项（图片 + 视频混合）。 */
     public static List<Group> large(List<Photo> all, int top) {
         List<Photo> l = new ArrayList<Photo>(all);
         Collections.sort(l, new Comparator<Photo>() {
@@ -204,7 +214,7 @@ public final class Grouper {
         List<Group> out = new ArrayList<Group>();
         int k = Math.min(top, l.size());
         if (k == 0) return out;
-        Group g = new Group("体积最大的 " + k + " 张", 2);
+        Group g = new Group("体积最大的 " + k + " 项", 2);
         g.items.addAll(l.subList(0, k));
         out.add(g);
         return out;
@@ -215,7 +225,8 @@ public final class Grouper {
         long cutoff = System.currentTimeMillis() / 1000L - (long) days * 86400L;
         List<Photo> l = new ArrayList<Photo>();
         for (Photo p : all) {
-            String b = p.bucket == null ? "" : p.bucket.toLowerCase();
+            if (p.isVideo()) continue;
+            String b = (p.bucket + " " + p.relPath + " " + p.name).toLowerCase();
             boolean shot = b.contains("screenshot") || b.contains("screenshots")
                     || b.contains("截屏") || b.contains("截图");
             if (shot && p.dateAdded > 0 && p.dateAdded < cutoff) l.add(p);
@@ -224,6 +235,23 @@ public final class Grouper {
         if (l.isEmpty()) return out;
         Collections.sort(l, NEWEST);
         Group g = new Group(days + " 天前的截图 · " + l.size() + " 张", 3);
+        g.items.addAll(l);
+        out.add(g);
+        return out;
+    }
+
+    /** 30 天前的视频，单独成组，方便优先释放空间。 */
+    public static List<Group> oldVideos(List<Photo> all, int days) {
+        long cutoff = System.currentTimeMillis() / 1000L - (long) days * 86400L;
+        List<Photo> l = new ArrayList<Photo>();
+        for (Photo p : all) {
+            if (!p.isVideo()) continue;
+            if (p.dateAdded > 0 && p.dateAdded < cutoff) l.add(p);
+        }
+        List<Group> out = new ArrayList<Group>();
+        if (l.isEmpty()) return out;
+        Collections.sort(l, NEWEST);
+        Group g = new Group(days + " 天前的视频 · " + l.size() + " 个", 4);
         g.items.addAll(l);
         out.add(g);
         return out;

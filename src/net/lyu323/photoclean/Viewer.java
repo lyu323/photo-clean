@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.PointF;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.view.Gravity;
@@ -21,22 +22,29 @@ import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.MediaController;
 import android.widget.TextView;
+import android.widget.VideoView;
 
 import java.io.InputStream;
 import java.util.List;
 
 /**
- * 像系统相册一样的全屏大图预览。
- * 双指缩放 / 双击放大 / 放大后拖动 / 未放大时左右滑切图 / ★锁定 / 勾选待清理 / 详情。
- * 全部只读本机 Uri，Bitmap 用完即回收，零落盘、零联网、零新权限。
+ * 全屏媒体预览：图片双指缩放 / 双击放大 / 拖动 / 左右滑切；视频直接播放。
+ * 详情显示本机路径（长按可选中复制）、时长、尺寸。
+ * 全部只读本机 Uri，Bitmap 切页即回收，零落盘、零联网、零新增权限/组件。
  */
 public final class Viewer {
 
     public interface Host {
-        void onChanged();   // 预览内改了勾选/锁定，轻量刷新计数
-        void onClosed();    // 预览关闭，重绘背后的网格
+        void onChanged();
+        void onClosed();
     }
+
+    private static final int BG = Color.parseColor("#111418");
+    private static final int BAR = Color.parseColor("#CC15181D");
+    private static final int WHITE = Color.parseColor("#FFFFFF");
+    private static final int GREY = Color.parseColor("#AEB4BD");
 
     private Viewer() {}
 
@@ -46,29 +54,37 @@ public final class Viewer {
 
         final Dialog d = new Dialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#050A14")));
+        d.getWindow().setBackgroundDrawable(new ColorDrawable(BG));
 
         final FrameLayout root = new FrameLayout(a);
-        root.setBackgroundColor(Color.parseColor("#050A14"));
+        root.setBackgroundColor(BG);
 
         final ZoomImage z = new ZoomImage(a);
         root.addView(z, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        final VideoView vv = new VideoView(a);
+        vv.setBackgroundColor(BG);
+        MediaController mc = new MediaController(a);
+        mc.setAnchorView(vv);
+        vv.setMediaController(mc);
+        vv.setVisibility(View.GONE);
+        root.addView(vv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
-        // 顶部条：文件名 + 计数 + 关闭
         final LinearLayout top = new LinearLayout(a);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setBackgroundColor(Color.parseColor("#B30B1220"));
-        top.setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12));
-        final TextView title = Ui.tv(a, "", 12, Ui.C_TEXT, true);
+        top.setBackgroundColor(BAR);
+        top.setPadding(Ui.dp(a, 16), Ui.dp(a, 14), Ui.dp(a, 16), Ui.dp(a, 14));
+        final TextView title = text(a, "", 13, WHITE, true);
         title.setSingleLine(true);
         top.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView pos = Ui.tv(a, "", 11, Ui.C_SUB, false);
+        final TextView pos = text(a, "", 12, GREY, false);
         top.addView(pos);
-        TextView close = Ui.tv(a, "  ✕ ", 18, Ui.C_ACCENT, true);
+        TextView close = text(a, "  关闭 ", 13, WHITE, true);
         close.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { d.dismiss(); }
         });
@@ -77,22 +93,18 @@ public final class Viewer {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        // 底部操作条
         final LinearLayout bot = new LinearLayout(a);
         bot.setOrientation(LinearLayout.HORIZONTAL);
         bot.setGravity(Gravity.CENTER_VERTICAL);
-        bot.setBackgroundColor(Color.parseColor("#D90B1220"));
-        bot.setPadding(Ui.dp(a, 8), Ui.dp(a, 10), Ui.dp(a, 8), Ui.dp(a, 10));
+        bot.setBackgroundColor(BAR);
+        bot.setPadding(Ui.dp(a, 6), Ui.dp(a, 10), Ui.dp(a, 6), Ui.dp(a, 10));
 
-        final TextView lockBtn = Ui.tv(a, "", 12, Ui.C_LOCK, true);
-        final TextView selBtn = Ui.tv(a, "", 12, Ui.C_ACCENT, true);
-
-        TextView prev = Ui.tv(a, " ‹ 上一张 ", 12, Ui.C_TEXT, true);
-        TextView info = Ui.tv(a, " ⓘ 详情 ", 12, Ui.C_TEXT, true);
-        TextView next = Ui.tv(a, " 下一张 › ", 12, Ui.C_TEXT, true);
+        final TextView prev = barBtn(a, "上一项");
+        final TextView lockBtn = barBtn(a, "保留");
+        final TextView selBtn = barBtn(a, "待清理");
+        final TextView info = barBtn(a, "详情");
+        final TextView next = barBtn(a, "下一项");
         for (TextView t : new TextView[]{prev, lockBtn, selBtn, info, next}) {
-            t.setBackground(Ui.round(a, Ui.C_CARD2, Ui.C_EDGE, 9));
-            t.setPadding(Ui.dp(a, 8), Ui.dp(a, 9), Ui.dp(a, 8), Ui.dp(a, 9));
             bot.addView(t, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
@@ -106,22 +118,39 @@ public final class Viewer {
 
         final int[] cur = {index};
         final Bitmap[] hold = {null};
-
         final Runnable[] load = new Runnable[1];
+
         load[0] = new Runnable() {
             public void run() {
-                Photo p = list.get(cur[0]);
-                title.setText((p.locked ? "★ " : "") + p.name);
-                pos.setText(" " + (cur[0] + 1) + " / " + list.size() + " ");
-                lockBtn.setText(p.locked ? " ★ 已锁定 " : " ☆ 锁定保留 ");
-                selBtn.setText(p.selected ? " ✓ 待清理 " : " ☐ 标为待清理 ");
-                Bitmap bm = decode(a.getContentResolver(), p.uri, 1600);
-                if (hold[0] != null && !hold[0].isRecycled()) {
-                    z.setImageBitmap(null);
-                    hold[0].recycle();
+                final Photo p = list.get(cur[0]);
+                title.setText(p.name);
+                pos.setText("  " + (cur[0] + 1) + " / " + list.size() + "  ");
+                lockBtn.setText(p.locked ? "已保留" : "保留");
+                lockBtn.setTextColor(p.locked ? Color.parseColor("#E8C477") : WHITE);
+                selBtn.setText(p.selected ? "移出待清理" : "标为待清理");
+                selBtn.setTextColor(p.selected ? Color.parseColor("#8FB6FF") : WHITE);
+
+                vv.stopPlayback();
+                if (p.isVideo()) {
+                    z.setVisibility(View.GONE);
+                    vv.setVisibility(View.VISIBLE);
+                    vv.setVideoURI(p.uri);
+                    vv.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() {
+                        public void onPrepared(android.media.MediaPlayer mp) {
+                            vv.start();
+                        }
+                    });
+                } else {
+                    vv.setVisibility(View.GONE);
+                    z.setVisibility(View.VISIBLE);
+                    Bitmap bm = decode(a.getContentResolver(), p.uri, 1600);
+                    if (hold[0] != null && !hold[0].isRecycled()) {
+                        z.setImageBitmap(null);
+                        hold[0].recycle();
+                    }
+                    hold[0] = bm;
+                    z.set(bm);
                 }
-                hold[0] = bm;
-                z.set(bm);
             }
         };
         load[0].run();
@@ -148,7 +177,7 @@ public final class Viewer {
         selBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 Photo p = list.get(cur[0]);
-                if (p.locked) { Ui.toast(a, "★ 已锁定，先解锁"); return; }
+                if (p.locked) { Ui.toast(a, "已设为保留，先取消保留"); return; }
                 p.selected = !p.selected;
                 load[0].run();
                 if (host != null) host.onChanged();
@@ -156,23 +185,39 @@ public final class Viewer {
         });
         info.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                Photo p = list.get(cur[0]);
+                final Photo p = list.get(cur[0]);
+                LinearLayout box = new LinearLayout(a);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(Ui.dp(a, 20), Ui.dp(a, 12),
+                        Ui.dp(a, 20), Ui.dp(a, 4));
+                box.addView(line(a, "名称", p.name));
+                box.addView(line(a, "类型", p.isVideo() ? "视频" : "图片"));
+                box.addView(line(a, "大小", Ui.size(p.size)));
+                box.addView(line(a, "时间", Ui.date(p.dateAdded)));
+                if (p.isVideo()) box.addView(line(a, "时长", Ui.duration(p.duration)));
+                box.addView(line(a, "分辨率", p.width > 0
+                        ? p.width + " × " + p.height : "未知"));
+                box.addView(line(a, "格式", p.mime.length() > 0 ? p.mime : "未知"));
+                box.addView(line(a, "相册", p.bucket.length() > 0 ? p.bucket : "—"));
+                TextView pl = Ui.tv(a, "路径", 11, Ui.C_SUB, false);
+                pl.setPadding(0, Ui.dp(a, 8), 0, 0);
+                box.addView(pl);
+                TextView path = Ui.tv(a, p.path(), 12, Ui.C_TEXT, false);
+                path.setTextIsSelectable(true);   // 长按系统自带复制，无需剪贴板 API
+                path.setPadding(0, Ui.dp(a, 2), 0, 0);
+                box.addView(path);
+                TextView tip = Ui.tv(a, "长按路径可选中复制。信息只来自本机索引，不读位置信息。",
+                        10, Ui.C_SUB, false);
+                tip.setPadding(0, Ui.dp(a, 8), 0, 0);
+                box.addView(tip);
                 new AlertDialog.Builder(a)
-                        .setTitle(p.name)
-                        .setMessage("大小 " + Ui.size(p.size)
-                                + "\n时间 " + Ui.date(p.dateAdded)
-                                + "\n目录 " + p.bucket
-                                + "\n分辨率 " + (p.width > 0
-                                    ? p.width + " × " + p.height : "未知")
-                                + "\n状态 " + (p.locked ? "★ 已锁定保留"
-                                    : (p.selected ? "✓ 待清理" : "未勾选"))
-                                + "\n\n本页信息只来自本机 MediaStore 索引，不读 EXIF / GPS。")
+                        .setTitle("文件详情")
+                        .setView(box)
                         .setPositiveButton("关闭", null)
                         .show();
             }
         });
 
-        // 左右滑切图（仅未放大时）
         z.setSwipe(new ZoomImage.Swipe() {
             public void prev() {
                 if (cur[0] > 0) { cur[0]--; load[0].run(); }
@@ -184,6 +229,7 @@ public final class Viewer {
 
         d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             public void onDismiss(android.content.DialogInterface di) {
+                vv.stopPlayback();
                 z.setImageBitmap(null);
                 if (hold[0] != null && !hold[0].isRecycled()) hold[0].recycle();
                 hold[0] = null;
@@ -191,6 +237,41 @@ public final class Viewer {
             }
         });
         d.show();
+    }
+
+    private static TextView text(Activity a, String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+
+    private static TextView barBtn(Activity a, String s) {
+        TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextSize(11);
+        t.setTextColor(WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(Ui.round(a, Color.parseColor("#33FFFFFF"),
+                Color.parseColor("#55FFFFFF"), 7));
+        t.setPadding(Ui.dp(a, 4), Ui.dp(a, 9), Ui.dp(a, 4), Ui.dp(a, 9));
+        return t;
+    }
+
+    private static View line(Activity a, String k, String v) {
+        LinearLayout l = new LinearLayout(a);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setPadding(0, Ui.dp(a, 6), 0, 0);
+        TextView a1 = Ui.tv(a, k, 12, Ui.C_SUB, false);
+        a1.setWidth(Ui.dp(a, 58));
+        l.addView(a1);
+        TextView a2 = Ui.tv(a, v, 12, Ui.C_TEXT, false);
+        a2.setTextIsSelectable(true);
+        l.addView(a2, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return l;
     }
 
     private static Bitmap decode(ContentResolver cr, Uri uri, int target) {
@@ -217,7 +298,7 @@ public final class Viewer {
         }
     }
 
-    /** 支持 Matrix 缩放 / 拖动 / 双击 / 横滑切图的 ImageView。 */
+    /** 支持 Matrix 缩放 / 拖动 / 双击 / 横滑切项的 ImageView。 */
     public static final class ZoomImage extends ImageView {
         public interface Swipe {
             void prev();
@@ -230,27 +311,29 @@ public final class Viewer {
         private float base = 1f, scale = 1f;
         private final PointF last = new PointF();
         private float downX = 0, downY = 0;
-        private boolean dragging = false, moved = false;
+        private boolean moved = false;
         private Swipe swipe;
         private ScaleGestureDetector det;
+        private long lastTap = 0L;
 
         public ZoomImage(Activity a) {
             super(a);
             setScaleType(ScaleType.MATRIX);
-            setBackgroundColor(Color.parseColor("#050A14"));
-            det = new ScaleGestureDetector(a, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                @Override
-                public boolean onScale(ScaleGestureDetector d) {
-                    float f = d.getScaleFactor();
-                    float want = clamp(scale * f, base, base * 6f);
-                    float real = want / scale;
-                    m.postScale(real, real, d.getFocusX(), d.getFocusY());
-                    scale = want;
-                    fix();
-                    apply();
-                    return true;
-                }
-            });
+            setBackgroundColor(BG);
+            det = new ScaleGestureDetector(a,
+                    new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        @Override
+                        public boolean onScale(ScaleGestureDetector d) {
+                            float want = clamp(scale * d.getScaleFactor(), base, base * 6f);
+                            float real = want / scale;
+                            m.postScale(real, real, d.getFocusX(), d.getFocusY());
+                            scale = want;
+                            fix();
+                            setImageMatrix(m);
+                            invalidate();
+                            return true;
+                        }
+                    });
         }
 
         public void setSwipe(Swipe s) { swipe = s; }
@@ -269,10 +352,9 @@ public final class Viewer {
             base = Math.min(vw / iw, vh / ih);
             scale = base;
             m.setScale(base, base);
-            float dx = (vw - iw * base) / 2f;
-            float dy = (vh - ih * base) / 2f;
-            m.postTranslate(dx, dy);
-            apply();
+            m.postTranslate((vw - iw * base) / 2f, (vh - ih * base) / 2f);
+            setImageMatrix(m);
+            invalidate();
         }
 
         @Override
@@ -281,16 +363,10 @@ public final class Viewer {
             reset();
         }
 
-        private void apply() {
-            setImageMatrix(m);
-            invalidate();
-        }
-
         private static float clamp(float x, float lo, float hi) {
             return x < lo ? lo : (x > hi ? hi : x);
         }
 
-        /** 放大后限制图片不要拖出边界太多。 */
         private void fix() {
             if (bm == null) return;
             m.getValues(v);
@@ -315,14 +391,14 @@ public final class Viewer {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getX(); downY = e.getY();
                     last.set(e.getX(), e.getY());
-                    dragging = true; moved = false;
+                    moved = false;
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (e.getPointerCount() == 1 && scale > base * 1.02f) {
-                        float dx = e.getX() - last.x, dy = e.getY() - last.y;
-                        m.postTranslate(dx, dy);
+                        m.postTranslate(e.getX() - last.x, e.getY() - last.y);
                         fix();
-                        apply();
+                        setImageMatrix(m);
+                        invalidate();
                         moved = true;
                     } else if (Math.abs(e.getX() - downX) > 12
                             || Math.abs(e.getY() - downY) > 12) {
@@ -331,35 +407,33 @@ public final class Viewer {
                     last.set(e.getX(), e.getY());
                     return true;
                 case MotionEvent.ACTION_UP:
-                    dragging = false;
                     float dx2 = e.getX() - downX, dy2 = e.getY() - downY;
                     if (!moved && Math.abs(dx2) < 10 && Math.abs(dy2) < 10) {
-                        // 双击由外部 GestureDetector 不方便叠加，这里用时间差简易判定
                         long now = android.os.SystemClock.uptimeMillis();
                         if (now - lastTap < 300) {
                             float want = (scale > base * 1.2f) ? base : base * 2.5f;
                             float real = want / scale;
                             m.postScale(real, real, e.getX(), e.getY());
                             scale = want;
-                            fix(); apply();
-                            lastTap = 0;
+                            fix();
+                            setImageMatrix(m);
+                            invalidate();
+                            lastTap = 0L;
                         } else {
                             lastTap = now;
                         }
                     }
-                    if (scale <= base * 1.05f && Math.abs(dx2) > Ui.dp(getContext(), 60)
+                    if (scale <= base * 1.05f
+                            && Math.abs(dx2) > Ui.dp(getContext(), 60)
                             && Math.abs(dx2) > Math.abs(dy2) * 1.4f
                             && swipe != null) {
                         if (dx2 < 0) swipe.next(); else swipe.prev();
                     }
                     return true;
                 case MotionEvent.ACTION_CANCEL:
-                    dragging = false;
                     return true;
             }
             return super.onTouchEvent(e);
         }
-
-        private long lastTap = 0L;
     }
 }

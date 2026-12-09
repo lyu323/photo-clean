@@ -21,10 +21,9 @@ public final class Stats {
         Dir(String n) { name = n; }
     }
 
-    /** 相册时间线：一个自然日一组，按时间倒序。 */
     public static final class Day {
-        public final String key;      // yyyyMMdd
-        public final String label;    // 今天 / 昨天 / M月D日 周X
+        public final String key;
+        public final String label;
         public final List<Photo> items = new ArrayList<Photo>();
         public long bytes;
         Day(String k, String l) { key = k; label = l; }
@@ -41,6 +40,23 @@ public final class Stats {
             d.bytes += p.size;
             d.count++;
         }
+        return sortDirs(m);
+    }
+
+    /** 按一级路径分组，显示真实相对路径而不是相册名。 */
+    public static List<Dir> byPath(List<Photo> all) {
+        Map<String, Dir> m = new HashMap<String, Dir>();
+        for (Photo p : all) {
+            String k = p.topPath();
+            Dir d = m.get(k);
+            if (d == null) { d = new Dir(k); m.put(k, d); }
+            d.bytes += p.size;
+            d.count++;
+        }
+        return sortDirs(m);
+    }
+
+    private static List<Dir> sortDirs(Map<String, Dir> m) {
         List<Dir> out = new ArrayList<Dir>(m.values());
         Collections.sort(out, new Comparator<Dir>() {
             public int compare(Dir a, Dir b) { return Long.compare(b.bytes, a.bytes); }
@@ -54,10 +70,24 @@ public final class Stats {
         return out;
     }
 
-    /**
-     * 按「添加时间」的自然日分组，倒序。
-     * 只按 dateAdded 的秒数转本机日历，不读 EXIF 拍摄时间、不联网对时。
-     */
+    public static List<String> pathNames(List<Photo> all) {
+        List<String> out = new ArrayList<String>();
+        for (Dir d : byPath(all)) out.add(d.name);
+        return out;
+    }
+
+    /** 图片 / 视频各自占用，用于系统存储管理式分段条。 */
+    public static long[] byKind(List<Photo> all) {
+        long img = 0, vid = 0;
+        int ni = 0, nv = 0;
+        for (Photo p : all) {
+            if (p.isVideo()) { vid += p.size; nv++; }
+            else { img += p.size; ni++; }
+        }
+        return new long[]{img, vid, (long) ni, (long) nv};
+    }
+
+    /** 按添加时间的自然日分组，倒序。不读 EXIF 拍摄时间、不联网对时。 */
     public static List<Day> byDay(List<Photo> src) {
         List<Photo> all = new ArrayList<Photo>(src);
         Collections.sort(all, new Comparator<Photo>() {
@@ -100,10 +130,6 @@ public final class Stats {
                 + c.get(Calendar.DAY_OF_MONTH);
     }
 
-    /**
-     * 最近 12 个自然月的新增张数。labels 输出 "M月"，下标 11 = 本月。
-     * 用本机默认时区与日历，不联网对时。
-     */
     public static long[] last12(List<Photo> all, String[] labels) {
         long[] out = new long[12];
         Calendar now = Calendar.getInstance();
