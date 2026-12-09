@@ -18,6 +18,7 @@ public final class Photo {
     public boolean dhashDone;
     public String md5;         // null = 未计算
     public boolean selected;   // 待清理勾选，默认 false
+    public boolean locked;     // ★ 保留锁定：批量操作与删除都跳过，仅本次会话内存态
 
     public Photo(long id, Uri uri, String name, long size, long dateAdded,
                  long dateModified, int width, int height, String bucket) {

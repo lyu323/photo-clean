@@ -27,6 +27,11 @@ public final class Grouper {
         void tick(int done, int total);
     }
 
+    /** 相似分析可随时取消，避免上万张图时只能干等。 */
+    public interface Cancel {
+        boolean cancelled();
+    }
+
     private Grouper() {}
 
     private static final Comparator<Photo> NEWEST = new Comparator<Photo>() {
@@ -79,21 +84,29 @@ public final class Grouper {
         return out;
     }
 
+    public static List<Group> similar(ContentResolver cr, List<Photo> all,
+                                      int threshold, Tick cb) {
+        return similar(cr, all, threshold, cb, null);
+    }
+
     /**
      * 相似图：4 段 16bit 的 LSH 分桶，只对「任一段相同」的候选算汉明距离，
      * 把 O(n^2) 降到近似 O(n)；并查集合并连通分量。并发解码受固定线程池限制。
      */
     public static List<Group> similar(final ContentResolver cr, List<Photo> all,
-                                      final int threshold, Tick cb) {
+                                      final int threshold, Tick cb,
+                                      final Cancel cancel) {
         final int n = all.size();
         int threads = Math.min(4, Math.max(2, Runtime.getRuntime().availableProcessors()));
         ExecutorService es = Executors.newFixedThreadPool(threads);
         try {
             List<Future<?>> fs = new ArrayList<Future<?>>();
             for (int i = 0; i < n; i++) {
+                if (cancel != null && cancel.cancelled()) break;
                 final Photo p = all.get(i);
                 fs.add(es.submit(new Callable<Object>() {
                     public Object call() {
+                        if (cancel != null && cancel.cancelled()) return null;
                         p.dhash = Hashes.dHash(cr, p.uri);
                         p.dhashDone = (p.dhash != 0L);
                         return null;
@@ -102,6 +115,7 @@ public final class Grouper {
             }
             int done = 0;
             for (Future<?> f : fs) {
+                if (cancel != null && cancel.cancelled()) break;
                 try { f.get(); } catch (Exception ignored) {}
                 done++;
                 if (cb != null && done % 20 == 0) cb.tick(done, n);
@@ -110,6 +124,7 @@ public final class Grouper {
             es.shutdownNow();
         }
         if (cb != null) cb.tick(n, n);
+        if (cancel != null && cancel.cancelled()) return new ArrayList<Group>();
 
         final Map<Long, Integer> pos = new HashMap<Long, Integer>();
         for (int i = 0; i < n; i++) pos.put(all.get(i).id, i);

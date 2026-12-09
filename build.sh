@@ -38,7 +38,7 @@ echo "== aapt2 link =="
 $BT/aapt2 link -o base.apk -I "$AJ" \
     --manifest AndroidManifest.xml \
     --min-sdk-version 26 --target-sdk-version 35 \
-    --version-code 1 --version-name 1.0.0 \
+    --version-code 2 --version-name 1.1.0 \
     --java gen res.zip
 
 echo "== 重建干净 ZIP（base.apk + classes.dex）=="
@@ -82,16 +82,16 @@ $JH/bin/java -Xmx1024M -jar "$BT/lib/apksigner.jar" sign \
     --ks photoclean.jks --ks-pass pass:photoclean2026 --key-pass pass:photoclean2026 \
     --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
     --out "$SHM/out.apk" "$SHM/in.apk"
-cp "$SHM/out.apk" out/PhotoClean-v1.0.0.apk
+cp "$SHM/out.apk" out/PhotoClean-v1.1.0.apk
 rm -rf "$SHM"
 
 echo "== verify =="
-$BT/apksigner verify --verbose out/PhotoClean-v1.0.0.apk
-$BT/aapt2 dump badging out/PhotoClean-v1.0.0.apk | python3 -c "
+$BT/apksigner verify --verbose out/PhotoClean-v1.1.0.apk
+$BT/aapt2 dump badging out/PhotoClean-v1.1.0.apk | python3 -c "
 import sys
 for l in sys.stdin:
     if any(k in l for k in ('package:','launchable-activity','uses-permission','sdkVersion','targetSdkVersion','application-label')):
         print(l.rstrip())
 "
-ls -lh out/PhotoClean-v1.0.0.apk
+ls -lh out/PhotoClean-v1.1.0.apk
 echo "== 完成 =="
