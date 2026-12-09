@@ -67,6 +67,8 @@ def main():
           'android:usesCleartextTraffic="false"' in m)
     check("无 Service / Provider / Receiver 组件",
           not re.search(r"<(service|provider|receiver)\b", m, re.I))
+    check("预览不新增 Activity（Dialog 实现，无 exported 组件）",
+          m.count("<activity") == 1)
 
     # ---- 2. 源码危险 API 扫描 ----
     dangerous = {
@@ -103,7 +105,7 @@ def main():
     check("代码为纯 Java + Android 框架（无 androidx/第三方包名）",
           not re.search(r"import (androidx|com\.google|com\.squareup|org\.json)", java))
 
-    # ---- 4. v1.1.0 图形化与体验断言 ----
+    # ---- 4. v1.1.0 图形化（保留） ----
     check("状态栏 / 手势条安全区", "OnApplyWindowInsetsListener" in java)
     check("本机缩略图只进内存 LruCache", "LruCache" in java)
     check("系统缩略图 API（本地 ContentResolver）", "loadThumbnail" in java)
@@ -117,13 +119,39 @@ def main():
     check("近 12 月分布统计", "Stats.last12(all" in java)
     check("单组渲染上限防卡死", "PAGE_MAX = 48" in java)
 
-    # ---- 5. 源码规模 ----
+    # ---- 5. v1.2.0 像相册一样 ----
+    check("相册时间线按自然日分组", "Stats.byDay(vis)" in java)
+    check("首页默认就是相册", "tab = TAB_ALBUM" in java
+          and '"▦ 相册"' in java)
+    check("全屏预览 Dialog（无新 Activity / 无权限）",
+          "Viewer.show(MainActivity.this" in java
+          and "new Dialog(a)" in read(os.path.join(SRC, "net/lyu323/photoclean/Viewer.java")))
+    check("双指缩放 ScaleGestureDetector",
+          "ScaleGestureDetector" in java)
+    check("Matrix 缩放 / 双击放大",
+          "Matrix" in java and "base * 2.5f" in java)
+    check("左右滑切上一张 / 下一张",
+          "swipe.next()" in java and "swipe.prev()" in java)
+    check("预览内 ★ 锁定 / 标为待清理 / 详情",
+          "☆ 锁定保留" in java and "标为待清理" in java and "ⓘ 详情" in java)
+    check("预览大图切图时回收 Bitmap 防 OOM",
+          "hold[0].recycle()" in java)
+    check("筛选下空组整卡跳过（修图122 重复空卡）",
+          "if (vis.isEmpty()) { idx++; continue; }" in java)
+    check("相册页按天分页加载更早", "加载更早" in java)
+    check("8 个 Tab 索引全部显式映射",
+          all(("case TAB_" + n) in java for n in
+              ["ALBUM", "OVERVIEW", "EXACT", "SIMILAR", "LARGE", "SHOT", "STATS", "PENDING"]))
+    check("顶部统计拆两行不折行", '"共 " + all.size()' in java
+          and '"已勾选 " + sel' in java)
+
+    # ---- 6. 源码规模 ----
     nfiles = len(java_files())
     nlines = sum(len(read(p).splitlines()) for p in java_files())
-    check("源码文件数 >= 9", nfiles >= 9, "%d 个 .java" % nfiles)
+    check("源码文件数 >= 10", nfiles >= 10, "%d 个 .java" % nfiles)
     print("INFO  Java 源码共 %d 行 / %d 个文件" % (nlines, nfiles))
 
-    # ---- 6. APK 核对 ----
+    # ---- 7. APK 核对 ----
     apk = a.apk
     if apk and os.path.isfile(apk):
         badging = subprocess.run(
@@ -137,8 +165,8 @@ def main():
         check("APK 无 INTERNET 权限",
               "android.permission.INTERNET" not in badging)
         check("APK 包名未变", "net.lyu323.photoclean" in badging)
-        check("APK 版本号 1.1.0 / versionCode 2",
-              "versionName='1.1.0'" in badging and "versionCode='2'" in badging)
+        check("APK 版本号 1.2.0 / versionCode 3",
+              "versionName='1.2.0'" in badging and "versionCode='3'" in badging)
         check("APK 有启动 Activity", "launchable-activity" in badging)
         v = subprocess.run([BT + "/apksigner", "verify", "--verbose", apk],
                            capture_output=True, text=True)
@@ -170,7 +198,7 @@ def main():
 
     # ---- 生成审计报告 ----
     lines = [
-        "# 代码安全审计报告 · 相册清理 PhotoClean v1.1.0",
+        "# 代码安全审计报告 · 相册清理 PhotoClean v1.2.0",
         "",
         "本报告由 `verify.py` 自动生成，逐项断言均可复跑。",
         "",
@@ -178,7 +206,8 @@ def main():
         "",
         "**静态断言 %d/%d 全过。** 本项目为从零编写的纯 Java Android App，" % (ok, len(RESULTS)),
         "零第三方依赖、零网络权限、零数据外发、零本地持久化、零动态加载。",
-        "v1.1.0 的图形化全部基于 Android 框架与 Canvas 自绘，**未新增任何权限**。",
+        "v1.2.0 的「相册时间线 + 全屏预览」全部基于 Android 框架与 Canvas/Matrix 自绘，",
+        "**未新增任何权限、未新增任何 Activity 组件**（预览是 Activity 内的 Dialog）。",
         "",
         "## 权限清单（Manifest + APK 实际）",
         "",
@@ -195,21 +224,23 @@ def main():
         lines.append("- " + label)
     lines += [
         "",
-        "## v1.1.0 图形化是否引入风险",
+        "## v1.2.0 新图形化是否引入风险",
         "",
-        "- 缩略图：`ContentResolver.loadThumbnail()`（API 29+）/ `openInputStream` 采样解码，",
-        "  结果只进 `LruCache` **内存**，不写磁盘、不建缩略图文件、不联网。",
-        "- 统计图：`Canvas.drawArc` / `drawRoundRect` 自绘，无第三方图表库、无 WebView、无网络字体。",
-        "- 目录与月份统计：只聚合内存里的 `bucket` / `dateAdded`，不读 EXIF、不读 GPS。",
-        "- 搜索 / 排序 / 筛选 / ★ 锁定：`String` 比较与内存布尔标记，退出即清空，无 SharedPreferences / 数据库。",
-        "- `WindowInsets` 只用于布局避让状态栏与手势条，不读窗口内容、不截图。",
+        "- 相册时间线：只按 `dateAdded` 用本机 `Calendar` 分自然日，不读 EXIF 拍摄时间、不联网对时。",
+        "- 全屏预览：同一个 Activity 内的 `Dialog`，不注册新组件、不申请权限、不跨进程传图片。",
+        "- 大图：`ContentResolver.openInputStream()` + `inSampleSize` 采样解码；",
+        "  切到上一张/下一张时先 `setImageBitmap(null)` 再 `recycle()` 旧 Bitmap，避免连续翻图 OOM。",
+        "- 缩放：`Matrix` + `ScaleGestureDetector` + 双击，纯内存运算，不生成任何缓存文件。",
+        "- 预览底部 ★ 锁定 / 标为待清理 / 详情：只改内存里同一个 `Photo` 对象引用，",
+        "  详情信息只来自 MediaStore 元数据，不读 EXIF / GPS / 剪贴板。",
+        "- 缩略图仍只进 `LruCache` 内存，不落盘、退出即清空。",
         "",
         "## 删除链路（不误删的核心）",
         "",
         "1. `Photo.selected` 默认 `false`，扫描后一张都不勾选。",
-        "2. 缩略图点一下勾选；**长按 ★ 锁定**，锁定时自动取消勾选。",
-        "3. 批量「保留最佳·标其余」与删除前都会**跳过 ★ 锁定项**。",
-        "4. 点文件名可本地采样放大预览，确认是哪一张。",
+        "2. 相册/分组页右上角 ✓ 快速勾选；**长按 ★ 锁定**，锁定时自动取消勾选。",
+        "3. 全屏预览里也能 ★ 锁定 / 标为待清理，放大确认后再决定。",
+        "4. 批量「保留最佳·标其余」与删除前都会**跳过 ★ 锁定项**。",
         "5. 「待清理」页图形化集中复核，可逐张取消、一键清空。",
         "6. 单批上限 200 张，防手滑全选。",
         "7. 本 App 弹二次确认 → `MediaStore.createDeleteRequest()` → 系统再弹一次 → 进系统回收站（30 天可恢复）。",
@@ -217,7 +248,7 @@ def main():
         "",
         "## 数据与隐私",
         "",
-        "- 图片元数据、dHash、缩略图、勾选/锁定/筛选状态只在进程内存，退出即清空。",
+        "- 图片元数据、dHash、缩略图、大图 Bitmap、勾选/锁定/筛选状态只在进程内存，退出即清空。",
         "- `allowBackup=false`，不写文件、不建数据库、不写日志、不读 EXIF/GPS、不读剪贴板、不读设备标识。",
         "- 无 Service / Receiver / Provider / 开机自启 / 后台任务。",
         "- 删除由系统执行，本 App 不调用 `ContentResolver.delete()` 删除他人媒体。",
@@ -227,19 +258,19 @@ def main():
         "- 未复制任何第三方源码；只借鉴公开的 dHash 分桶与「待删除复核」设计思路。",
         "- 构建产物只有 Android 框架类与本项目类，无 `.so`、无 jar、无 Gradle 插件。",
         "- 签名 keystore 仅存本机，已列入 `.gitignore`，不入库、不上传 Release。",
-        "- v1.1.0 与 v1.0.0 **同一证书**，可直接覆盖升级。",
+        "- v1.2.0 与 v1.1.0 / v1.0.0 **同一证书**，可直接覆盖升级。",
         "",
         "## 如实边界",
         "",
         "- 未在真机验证；编译、签名、静态断言全部通过，但请先在设备上只勾选 1 张试一次回收站流程。",
         "- 相似图是感知哈希的视觉近似，阈值调松可能误分组，因此强制人工复核。",
         "- Android 14+ 若用户只授予「部分照片」，扫描范围会变小；请在系统弹窗选「允许全部」。",
-        "- 单组缩略图网格最多展开 48 张，避免上万张图渲染卡死；其余用搜索 / 目录筛选缩小范围。",
+        "- 相册页默认只渲染最近 8 天，点「加载更早」按 8 天追加；单组网格上限 48 张，避免万张图卡死。",
         "",
         "## 复跑",
         "",
         "```bash",
-        "python3 verify.py --apk out/PhotoClean-v1.1.0.apk",
+        "python3 verify.py --apk out/PhotoClean-v1.2.0.apk",
         "```",
         "",
     ]
