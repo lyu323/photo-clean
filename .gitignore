@@ -1,0 +1,19 @@
+# 签名私钥：只留本机，绝不入库
+*.jks
+*.keystore
+.gh_tok
+.gh_token
+
+# 构建中间产物与二进制
+out/
+*.apk
+*.idsig
+res.zip
+base.apk
+work.apk
+aligned.apk
+classes/
+dexout/
+gen/
+__pycache__/
+*.pyc
